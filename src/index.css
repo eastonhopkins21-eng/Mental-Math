@@ -1,0 +1,142 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg: #ffffff;
+  --fg: #121213;
+  --muted: #6e6e73;
+  --line: #d3d6da;
+  --card: #f6f7f8;
+  --key: #e3e5e8;
+  --key-press: #c9ccd1;
+  --ok: #6aaa64;
+  --warn: #c9b458;
+  --miss: #787c7e;
+  --bad: #d9534f;
+  --accent: #121213;
+  --accent-fg: #ffffff;
+}
+
+.dark {
+  --bg: #121213;
+  --fg: #f8f8f8;
+  --muted: #a1a1a6;
+  --line: #3a3a3c;
+  --card: #1c1c1e;
+  --key: #3a3a3c;
+  --key-press: #565658;
+  --ok: #538d4e;
+  --warn: #b59f3b;
+  --miss: #5f5f63;
+  --bad: #e5675f;
+  --accent: #f8f8f8;
+  --accent-fg: #121213;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-card: var(--card);
+  --color-key: var(--key);
+  --color-key-press: var(--key-press);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-miss: var(--miss);
+  --color-bad: var(--bad);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --font-serif: Georgia, 'Times New Roman', Times, serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+html {
+  /* no double-tap zoom, no grey tap flash */
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  color-scheme: light;
+}
+html.dark {
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  overscroll-behavior: none;
+  font-variant-numeric: tabular-nums;
+}
+
+button {
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+input,
+select,
+textarea {
+  font-size: 16px; /* prevents iOS focus zoom */
+}
+
+.safe-top {
+  padding-top: max(env(safe-area-inset-top), 0px);
+}
+.safe-bottom {
+  padding-bottom: max(env(safe-area-inset-bottom), 12px);
+}
+
+@keyframes shake {
+  10%, 90% { transform: translateX(-2px); }
+  20%, 80% { transform: translateX(4px); }
+  30%, 50%, 70% { transform: translateX(-8px); }
+  40%, 60% { transform: translateX(8px); }
+}
+.animate-shake {
+  animation: shake 0.45s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@keyframes pop {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.08); }
+  100% { transform: scale(1); }
+}
+.animate-pop {
+  animation: pop 0.25s ease-out;
+}
+
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+.animate-fade-up {
+  animation: fade-up 0.25s ease-out both;
+}
+
+@keyframes blink {
+  50% { opacity: 0; }
+}
+.caret {
+  animation: blink 1s step-end infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-shake,
+  .animate-pop,
+  .animate-fade-up {
+    animation: none;
+  }
+}

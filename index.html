@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Mental Math</title>
+    <meta name="description" content="A daily mental math challenge plus unlimited drills." />
+    <meta name="theme-color" content="#ffffff" />
+
+    <!-- iOS Home Screen app -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Mental Math" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+
+    <!-- Link previews in iMessage / WhatsApp -->
+    <meta property="og:title" content="Mental Math — Daily Challenge" />
+    <meta property="og:description" content="10 problems. One shot. How fast is your head?" />
+
+    <script>
+      // Apply the saved theme before first paint so there's no flash.
+      try {
+        var s = JSON.parse(localStorage.getItem('mm:settings') || '{}');
+        var dark = s.theme ? s.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+        if (dark) document.documentElement.classList.add('dark');
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
