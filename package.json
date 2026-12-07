@@ -5,10 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "tsc && node scripts/check-daily.mjs && vite build",
     "preview": "vite preview",
     "icons": "node scripts/make-icons.mjs",
-    "check": "node scripts/check-generators.mjs"
+    "check": "node scripts/check-generators.mjs && node scripts/check-daily.mjs",
+    "check:daily": "node scripts/check-daily.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
