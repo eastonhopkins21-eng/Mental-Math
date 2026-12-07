@@ -4,7 +4,7 @@ A daily mental-math challenge plus unlimited drills, built as an installable, of
 
 - **Daily Challenge:** 10 problems that get harder as you go. Everyone gets the same set for a given date, because the problems are seeded from `YYYY-MM-DD`. You get one attempt, a timer, a review screen with a mental shortcut for every problem, a spoiler-free emoji share, and a downloadable PNG result card.
 - **Practice:** pick Percentages, Division & Fractions, Multiplication & Squares, Addition & Subtraction, or a Mixed Gauntlet. Sessions are 10, 20 or 50 questions, or a 60-second sprint, at Warmup, Standard or Mental Athlete difficulty.
-- **No backend.** Everything lives in `localStorage`: streaks, stats, settings and sprint bests.
+- **No backend required.** Streaks, stats, settings and sprint bests live in `localStorage`. Accounts and friends are an optional add-on (see below).
 
 ## Run locally
 
@@ -36,6 +36,27 @@ To try it on your iPhone during development, run `npm run dev -- --host` and ope
 1. Push to a GitHub repo on the `main` branch.
 2. In the repo, open **Settings → Pages → Source** and choose **GitHub Actions**.
 3. The included workflow (`.github/workflows/deploy.yml`) builds with `BASE_PATH=/<repo-name>/` and publishes to `https://<you>.github.io/<repo-name>/`.
+
+## Accounts & friends (optional, Supabase)
+
+Without setup, the app runs in guest mode. Connect a free Supabase project to turn on:
+
+- **Sign-in:** a 6-digit code is emailed to you. There's no password, and the code works inside the installed iPhone app, where magic links would open Safari instead.
+- **Profiles:** a username and a display name. Friends never see your email.
+- **Friends:** add people by @username, or share an **invite link** (`?add=yourname`). Shared daily results include your invite link automatically.
+- **Today among friends:** a leaderboard on the results screen and the Friends screen. It only appears after you've finished the puzzle, so nothing is spoiled.
+
+Setup takes about 5 minutes:
+1. Create a project at <https://supabase.com/dashboard> (the free tier is fine).
+2. Open **SQL Editor → New query**, paste all of [`supabase/schema.sql`](supabase/schema.sql), and click **Run**.
+3. Under **Authentication → Emails → Templates → Magic Link**, make sure the email body includes `{{ .Token }}` so players get a code. For example:
+   `<p>Your Mental Math code is <strong>{{ .Token }}</strong></p>`
+4. Under **Authentication → URL Configuration**, set **Site URL** to your deployed URL.
+5. Under **Project Settings → API Keys**, copy the **Project URL** and the **publishable** key. Add them as environment variables:
+   - **Vercel:** Project → Settings → Environment Variables. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`, then **redeploy**.
+   - **Local:** copy `.env.example` to `.env.local` and fill both in.
+
+The publishable key is meant to be public. Row-level security in `schema.sql` makes sure each player can only edit their own data and only read results from accepted friends. A submitted daily result can't be edited. Supabase's built-in email service only sends a few emails per hour, so add your own SMTP provider under Authentication → Emails before inviting lots of people.
 
 ## Install on iPhone
 Open the link in **Safari**, tap **Share → Add to Home Screen**. It launches full-screen and works offline after the first visit.

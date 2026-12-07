@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import Game from './components/Game';
 import { DailyResults, PracticeResults, TileRow } from './components/Results';
-import { BackIcon, GearIcon, Modal, Segmented, StatsIcon, ThemeIcon, Toast, Toggle } from './components/ui';
+import FriendsScreen, { FriendsLeaderboard } from './components/Friends';
+import { BackIcon, GearIcon, Modal, PeopleIcon, Segmented, StatsIcon, ThemeIcon, Toast, Toggle } from './components/ui';
+import { socialEnabled, uploadLocalHistory, useAuth } from './lib/social';
 import { dailyProblems, prettyDate, puzzleNumber, todayKey } from './lib/daily';
 import { CATEGORY_LABELS, LEVEL_LABELS, generateFresh, type Category, type Level } from './lib/problems';
 import { randomRng } from './lib/rng';
@@ -31,6 +33,7 @@ type Screen =
   | { name: 'daily' }
   | { name: 'daily-results' }
   | { name: 'setup' }
+  | { name: 'friends' }
   | { name: 'practice'; run: number }
   | { name: 'practice-results'; answers: Answer[]; newBest: boolean };
 
@@ -53,6 +56,19 @@ function loadCfg(): PracticeCfg {
   }
 }
 
+/** Invite links look like ?add=username. Read once and strip it from the address bar. */
+function takeInviteParam(): string | null {
+  const params = new URLSearchParams(location.search);
+  const add = params.get('add');
+  if (!add) return null;
+  params.delete('add');
+  const qs = params.toString();
+  history.replaceState(null, '', location.pathname + (qs ? `?${qs}` : '') + location.hash);
+  return add.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 20) || null;
+}
+
+const INVITE = socialEnabled ? takeInviteParam() : null;
+
 const isIOS = typeof navigator !== 'undefined' && /iPhone|iPad|iPod/.test(navigator.userAgent);
 const isStandalone =
   typeof window !== 'undefined' &&
@@ -63,8 +79,16 @@ export default function App() {
   const [today, setToday] = useState(todayKey);
   const [stats, setStats] = useState<Stats>(loadStats);
   const [daily, setDaily] = useState<DailyRecord | null>(() => loadDaily(todayKey()));
-  const [screen, setScreen] = useState<Screen>({ name: 'home' });
+  const auth = useAuth();
+  const [pendingAdd, setPendingAdd] = useState<string | null>(INVITE);
+  const [screen, setScreen] = useState<Screen>(() => (pendingAdd ? { name: 'friends' } : { name: 'home' }));
   const [cfg, setCfg] = useState<PracticeCfg>(loadCfg);
+  const myId = auth.profile?.id;
+
+  // Once signed in, push any daily results played on this device so friends can see them.
+  useEffect(() => {
+    if (myId) uploadLocalHistory(myId).catch(() => undefined);
+  }, [myId]);
   const [modal, setModal] = useState<'stats' | 'settings' | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
@@ -201,6 +225,11 @@ export default function App() {
           {title}
         </div>
         <div className="flex items-center">
+          {auth.enabled && (
+            <button aria-label="Friends" onClick={() => setScreen({ name: 'friends' })} className="rounded-full p-2 active:bg-key">
+              <PeopleIcon />
+            </button>
+          )}
           <button aria-label={dark ? 'Light mode' : 'Dark mode'} onClick={() => updateSettings({ theme: dark ? 'light' : 'dark' })} className="rounded-full p-2 active:bg-key">
             <ThemeIcon dark={dark} />
           </button>
@@ -237,7 +266,28 @@ export default function App() {
         onToast={showToast}
         onHome={goHome}
         onPractice={() => setScreen({ name: 'setup' })}
+        inviteUsername={auth.profile?.username}
+        friends={
+          auth.enabled ? (
+            auth.profile ? (
+              <FriendsLeaderboard auth={auth} date={today} mine={daily} onFindFriends={() => setScreen({ name: 'friends' })} />
+            ) : (
+              <button
+                onClick={() => setScreen({ name: 'friends' })}
+                className="w-full rounded-xl border border-line px-4 py-3 text-left text-[15px] active:bg-key"
+              >
+                <b>Compare with friends →</b>
+                <span className="block text-[13px] text-muted">Sign in to see how your friends did today.</span>
+              </button>
+            )
+          ) : null
+        }
       />
+    );
+  } else if (screen.name === 'friends') {
+    head = header(back, <span className="font-serif text-[20px] font-bold">Friends</span>);
+    body = (
+      <FriendsScreen auth={auth} today={today} daily={daily} pendingAdd={pendingAdd} clearPendingAdd={() => setPendingAdd(null)} onToast={showToast} />
     );
   } else if (screen.name === 'practice-results') {
     head = header(back, <span className="font-serif text-[20px] font-bold">Practice</span>);
@@ -356,6 +406,22 @@ export default function App() {
             Choose a drill
           </button>
         </section>
+
+        {auth.enabled && (
+          <button
+            onClick={() => setScreen({ name: 'friends' })}
+            className="mt-4 flex w-full items-center gap-3 rounded-2xl border border-line p-4 text-left active:bg-key"
+          >
+            <PeopleIcon />
+            <span className="flex-1">
+              <span className="block text-[16px] font-bold">Friends</span>
+              <span className="block text-[14px] text-muted">
+                {auth.profile ? `Signed in as @${auth.profile.username}` : 'Sign in to add friends and compare scores'}
+              </span>
+            </span>
+            <span className="text-muted">›</span>
+          </button>
+        )}
 
         {streak > 0 && (
           <p className="mt-5 text-center text-[15px]">

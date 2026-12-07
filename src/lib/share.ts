@@ -15,7 +15,7 @@ export const appUrl = () => location.origin + import.meta.env.BASE_URL;
 export const formatSeconds = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
 
 /** Spoiler-free result text, NYT style. */
-export function shareText(date: string, answers: Answer[], totalMs: number, streak: number): string {
+export function shareText(date: string, answers: Answer[], totalMs: number, streak: number, link: string = appUrl()): string {
   const score = answers.filter((a) => a.correct).length;
   const tiles = answers.map((a) => EMOJI[tileFor(a)]);
   const rows = [tiles.slice(0, 5).join(''), tiles.slice(5).join('')].filter(Boolean);
@@ -23,7 +23,7 @@ export function shareText(date: string, answers: Answer[], totalMs: number, stre
     `Mental Math #${puzzleNumber(date)} | ${score}/${answers.length} | ${formatSeconds(totalMs)}`,
     ...rows,
     streak > 1 ? `🔥 ${streak} day streak` : '',
-    appUrl(),
+    link,
   ]
     .filter(Boolean)
     .join('\n');

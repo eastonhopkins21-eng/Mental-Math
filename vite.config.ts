@@ -9,6 +9,12 @@ const base = process.env.BASE_PATH || '/';
 
 export default defineConfig({
   base,
+  build: {
+    rollupOptions: {
+      // keep the Supabase SDK in its own long-cached chunk
+      output: { manualChunks: { supabase: ['@supabase/supabase-js'] } },
+    },
+  },
   plugins: [
     react(),
     tailwindcss(),

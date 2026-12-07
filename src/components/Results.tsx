@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { inviteUrl } from '../lib/social';
 import { fmt } from '../lib/problems';
 import type { Answer, Stats } from '../lib/storage';
 import { copyText, drawResultCard, formatSeconds, shareImage, shareResults, shareText, tileFor, type ShareOutcome } from '../lib/share';
@@ -80,12 +81,19 @@ type DailyProps = {
   onToast: (m: string) => void;
   onHome: () => void;
   onPractice: () => void;
+  /** when signed in, shared links invite people to add you */
+  inviteUsername?: string;
+  /** friends leaderboard (or sign-in prompt), if accounts are enabled */
+  friends?: ReactNode;
 };
 
-export function DailyResults({ date, answers, totalMs, stats, streak, dark, onToast, onHome, onPractice }: DailyProps) {
+export function DailyResults({ date, answers, totalMs, stats, streak, dark, onToast, onHome, onPractice, inviteUsername, friends }: DailyProps) {
   const score = answers.filter((a) => a.correct).length;
   const countdown = useCountdownToMidnight();
-  const text = useMemo(() => shareText(date, answers, totalMs, streak), [date, answers, totalMs, streak]);
+  const text = useMemo(
+    () => shareText(date, answers, totalMs, streak, inviteUsername ? inviteUrl(inviteUsername) : undefined),
+    [date, answers, totalMs, streak, inviteUsername],
+  );
   const fastest = answers.filter((a) => a.correct).sort((a, b) => a.ms - b.ms)[0];
 
   const report = (o: ShareOutcome, copiedMsg: string) => {
@@ -164,6 +172,13 @@ export function DailyResults({ date, answers, totalMs, stats, streak, dark, onTo
           <div className="text-[28px] font-bold tabular-nums">{countdown}</div>
         </div>
       </section>
+
+      {friends && (
+        <section className="mt-6">
+          <h2 className="mb-2 font-serif text-[22px] font-bold">Today among friends</h2>
+          {friends}
+        </section>
+      )}
 
       <section className="mt-6">
         <h2 className="font-serif text-[22px] font-bold">Review &amp; tricks</h2>
