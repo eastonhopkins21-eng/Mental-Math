@@ -56,18 +56,29 @@ function loadCfg(): PracticeCfg {
   }
 }
 
-/** Invite links look like ?add=username. Read once and strip it from the address bar. */
+const INVITE_KEY = 'mm:invite';
+
+/**
+ * Owner invite links look like ?invite=CODE (single use). Read once, strip it
+ * from the address bar, and keep it on this device so it survives the
+ * sign-in email link opening a new tab.
+ */
 function takeInviteParam(): string | null {
   const params = new URLSearchParams(location.search);
-  const add = params.get('add');
-  if (!add) return null;
-  params.delete('add');
-  const qs = params.toString();
-  history.replaceState(null, '', location.pathname + (qs ? `?${qs}` : '') + location.hash);
-  return add.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 20) || null;
+  const raw = params.get('invite');
+  if (raw) {
+    params.delete('invite');
+    const qs = params.toString();
+    history.replaceState(null, '', location.pathname + (qs ? `?${qs}` : '') + location.hash);
+    const code = raw.replace(/[^a-zA-Z0-9]/g, '').slice(0, 64);
+    if (code) localStorage.setItem(INVITE_KEY, code);
+  }
+  return localStorage.getItem(INVITE_KEY);
 }
 
 const INVITE = socialEnabled ? takeInviteParam() : null;
+/** Arrived from the sign-in email link (#access_token=… in the address). */
+const FROM_EMAIL_LINK = socialEnabled && /access_token=|error_description=/.test(location.hash);
 
 const isIOS = typeof navigator !== 'undefined' && /iPhone|iPad|iPod/.test(navigator.userAgent);
 const isStandalone =
@@ -80,8 +91,12 @@ export default function App() {
   const [stats, setStats] = useState<Stats>(loadStats);
   const [daily, setDaily] = useState<DailyRecord | null>(() => loadDaily(todayKey()));
   const auth = useAuth();
-  const [pendingAdd, setPendingAdd] = useState<string | null>(INVITE);
-  const [screen, setScreen] = useState<Screen>(() => (pendingAdd ? { name: 'friends' } : { name: 'home' }));
+  const [inviteCode, setInviteCode] = useState<string | null>(INVITE);
+  const clearInvite = useCallback(() => {
+    localStorage.removeItem(INVITE_KEY);
+    setInviteCode(null);
+  }, []);
+  const [screen, setScreen] = useState<Screen>(() => (inviteCode || FROM_EMAIL_LINK ? { name: 'friends' } : { name: 'home' }));
   const [cfg, setCfg] = useState<PracticeCfg>(loadCfg);
   const myId = auth.profile?.id;
 
@@ -266,11 +281,10 @@ export default function App() {
         onToast={showToast}
         onHome={goHome}
         onPractice={() => setScreen({ name: 'setup' })}
-        inviteUsername={auth.profile?.username}
         friends={
           auth.enabled ? (
             auth.profile ? (
-              <FriendsLeaderboard auth={auth} date={today} mine={daily} onFindFriends={() => setScreen({ name: 'friends' })} />
+              <FriendsLeaderboard auth={auth} date={today} mine={daily} />
             ) : (
               <button
                 onClick={() => setScreen({ name: 'friends' })}
@@ -287,7 +301,7 @@ export default function App() {
   } else if (screen.name === 'friends') {
     head = header(back, <span className="font-serif text-[20px] font-bold">Friends</span>);
     body = (
-      <FriendsScreen auth={auth} today={today} daily={daily} pendingAdd={pendingAdd} clearPendingAdd={() => setPendingAdd(null)} onToast={showToast} />
+      <FriendsScreen auth={auth} today={today} daily={daily} inviteCode={inviteCode} clearInvite={clearInvite} onToast={showToast} />
     );
   } else if (screen.name === 'practice-results') {
     head = header(back, <span className="font-serif text-[20px] font-bold">Practice</span>);

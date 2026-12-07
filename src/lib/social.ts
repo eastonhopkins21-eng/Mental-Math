@@ -14,10 +14,10 @@ const key = (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VI
 export const socialEnabled = Boolean(url && key);
 
 export const supabase: SupabaseClient | null = socialEnabled
-  ? createClient(url!, key!, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } })
+  ? createClient(url!, key!, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } })
   : null;
 
-export type Profile = { id: string; username: string; display_name: string };
+export type Profile = { id: string; username: string; display_name: string; is_owner?: boolean };
 
 export type Friend = {
   other: Profile;
@@ -43,9 +43,16 @@ function friendly(e: { message?: string; code?: string } | null | undefined, fal
 
 // ───────────────────────── auth ─────────────────────────
 
-/** Email a one-time code. Codes (not magic links) work inside an installed iPhone PWA. */
+/**
+ * Email a sign-in link (plus a 6-digit code if the email template includes
+ * {{ .Token }}, which needs custom SMTP on Supabase). Tapping the link comes
+ * back here and supabase-js picks the session up from the URL.
+ */
 export async function sendCode(email: string) {
-  const { error } = await db().auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
+  const { error } = await db().auth.signInWithOtp({
+    email,
+    options: { shouldCreateUser: true, emailRedirectTo: `${location.origin}${import.meta.env.BASE_URL}` },
+  });
   if (error) throw friendly(error);
 }
 
@@ -60,7 +67,7 @@ export async function signOut() {
 
 // ───────────────────────── profiles ─────────────────────────
 
-const PROFILE_COLS = 'id, username, display_name';
+const PROFILE_COLS = 'id, username, display_name, is_owner';
 
 export async function getProfile(id: string): Promise<Profile | null> {
   const { data, error } = await db().from('profiles').select(PROFILE_COLS).eq('id', id).maybeSingle();
@@ -70,15 +77,72 @@ export async function getProfile(id: string): Promise<Profile | null> {
 
 export const cleanUsername = (s: string) => s.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 20);
 
-export async function createProfile(id: string, username: string, displayName: string): Promise<Profile> {
+function checkNames(username: string, displayName: string) {
   const u = cleanUsername(username);
   if (u.length < 3) throw new Error('Usernames need 3–20 letters, numbers or _.');
-  const name = displayName.trim().slice(0, 30) || u;
-  const { data, error } = await db().from('profiles').insert({ id, username: u, display_name: name }).select(PROFILE_COLS).single();
+  return { u, name: displayName.trim().slice(0, 30) || u };
+}
+
+async function profileRpc(fn: string, args: Record<string, string>, u: string): Promise<Profile> {
+  const { data, error } = await db().rpc(fn, args);
   if (error?.code === '23505') throw new Error(`@${u} is taken. Try another.`);
   if (error) throw friendly(error);
   return data as Profile;
 }
+
+/** Does this app have an owner yet? If not, the first person to sign in can claim it. */
+export async function hasOwner(): Promise<boolean> {
+  const { data, error } = await db().rpc('has_owner');
+  if (error) throw friendly(error);
+  return Boolean(data);
+}
+
+export async function claimOwner(username: string, displayName: string): Promise<Profile> {
+  const { u, name } = checkNames(username, displayName);
+  return profileRpc('claim_owner', { p_username: u, p_display: name }, u);
+}
+
+/** Use a single-use invite: creates my profile and makes me friends with the inviter. */
+export async function redeemInvite(code: string, username: string, displayName: string): Promise<Profile> {
+  const { u, name } = checkNames(username, displayName);
+  return profileRpc('redeem_invite', { p_code: code, p_username: u, p_display: name }, u);
+}
+
+// ───────────────────────── invites (owner only) ─────────────────────────
+
+export type InviteInfo = { inviter: string; usable: boolean } | null;
+
+/** Works before signing in, so the invite screen can say who invited you. */
+export async function getInviteInfo(code: string): Promise<InviteInfo> {
+  const { data, error } = await db().rpc('invite_info', { p_code: code });
+  if (error) throw friendly(error);
+  const row = (data as { inviter: string; usable: boolean }[] | null)?.[0];
+  return row ?? null;
+}
+
+export type Invite = { code: string; note: string | null; created_at: string; used_by: Profile | null };
+
+export async function listInvites(): Promise<Invite[]> {
+  const { data, error } = await db()
+    .from('invites')
+    .select(`code, note, created_at, used_by:profiles!invites_used_by_fkey(id, username, display_name, is_owner)`)
+    .order('created_at', { ascending: false });
+  if (error) throw friendly(error);
+  return (data ?? []) as unknown as Invite[];
+}
+
+export async function createInvite(note: string): Promise<string> {
+  const { data, error } = await db().rpc('create_invite', { p_note: note.trim() });
+  if (error) throw friendly(error);
+  return data as string;
+}
+
+export async function revokeInvite(code: string) {
+  const { error } = await db().from('invites').delete().eq('code', code);
+  if (error) throw friendly(error);
+}
+
+export const inviteLink = (code: string) => `${location.origin}${import.meta.env.BASE_URL}?invite=${encodeURIComponent(code)}`;
 
 // ───────────────────────── friends ─────────────────────────
 
@@ -144,10 +208,6 @@ export async function removeFriend(me: string, other: string) {
 }
 
 // ───────────────────────── daily results ─────────────────────────
-
-export function inviteUrl(username: string): string {
-  return `${location.origin}${import.meta.env.BASE_URL}?add=${encodeURIComponent(username)}`;
-}
 
 /** Upload a finished daily. First write wins; re-uploading is a harmless no-op. */
 export async function uploadResult(me: string, rec: DailyRecord) {

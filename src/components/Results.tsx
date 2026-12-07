@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { inviteUrl } from '../lib/social';
 import { fmt } from '../lib/problems';
 import type { Answer, Stats } from '../lib/storage';
 import { copyText, drawResultCard, formatSeconds, shareImage, shareResults, shareText, tileFor, type ShareOutcome } from '../lib/share';
@@ -81,19 +80,14 @@ type DailyProps = {
   onToast: (m: string) => void;
   onHome: () => void;
   onPractice: () => void;
-  /** when signed in, shared links invite people to add you */
-  inviteUsername?: string;
   /** friends leaderboard (or sign-in prompt), if accounts are enabled */
   friends?: ReactNode;
 };
 
-export function DailyResults({ date, answers, totalMs, stats, streak, dark, onToast, onHome, onPractice, inviteUsername, friends }: DailyProps) {
+export function DailyResults({ date, answers, totalMs, stats, streak, dark, onToast, onHome, onPractice, friends }: DailyProps) {
   const score = answers.filter((a) => a.correct).length;
   const countdown = useCountdownToMidnight();
-  const text = useMemo(
-    () => shareText(date, answers, totalMs, streak, inviteUsername ? inviteUrl(inviteUsername) : undefined),
-    [date, answers, totalMs, streak, inviteUsername],
-  );
+  const text = useMemo(() => shareText(date, answers, totalMs, streak), [date, answers, totalMs, streak]);
   const fastest = answers.filter((a) => a.correct).sort((a, b) => a.ms - b.ms)[0];
 
   const report = (o: ShareOutcome, copiedMsg: string) => {

@@ -2,21 +2,29 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 import {
   acceptFriend,
   addFriend,
+  claimOwner,
   cleanUsername,
-  createProfile,
+  createInvite,
+  getInviteInfo,
   getLeaderboard,
-  inviteUrl,
+  hasOwner,
+  inviteLink,
   listFriends,
+  listInvites,
+  redeemInvite,
   removeFriend,
+  revokeInvite,
   sendCode,
   signOut,
   uploadResult,
   verifyCode,
   type Auth,
   type Friend,
+  type Invite,
+  type InviteInfo,
   type LeaderRow,
 } from '../lib/social';
-import { formatSeconds, shareResults, type ShareOutcome } from '../lib/share';
+import { copyText, formatSeconds, shareResults } from '../lib/share';
 import type { DailyRecord } from '../lib/storage';
 
 const inputCls =
@@ -32,9 +40,36 @@ function ErrorText({ error }: { error: string | null }) {
   return error ? <p className="mt-2 text-[14px] text-bad">{error}</p> : null;
 }
 
+/** Shows who invited you (or that the link is dead) before and after signing in. */
+function useInvite(code: string | null) {
+  const [info, setInfo] = useState<InviteInfo | undefined>(code ? undefined : null);
+  useEffect(() => {
+    if (!code) return;
+    getInviteInfo(code)
+      .then(setInfo)
+      .catch(() => setInfo(null));
+  }, [code]);
+  return info;
+}
+
+function InviteBanner({ info }: { info: InviteInfo | undefined }) {
+  if (info === undefined) return null;
+  if (!info || !info.usable)
+    return (
+      <p className="mt-5 rounded-xl border-2 border-bad px-4 py-3 text-center text-[15px]">
+        This invite link has already been used or was revoked. Each link only works once, so ask for a new one.
+      </p>
+    );
+  return (
+    <p className="mt-5 rounded-xl bg-card px-4 py-3 text-center text-[15px]">
+      <b>{info.inviter}</b> invited you to Mental Math. Sign in to accept.
+    </p>
+  );
+}
+
 // ───────────────────────── sign in ─────────────────────────
 
-function SignIn() {
+function SignIn({ invited }: { invited: boolean }) {
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [step, setStep] = useState<'email' | 'code'>('email');
@@ -53,26 +88,25 @@ function SignIn() {
     }
   };
 
-  const submitEmail = (e: FormEvent) => {
-    e.preventDefault();
-    run(async () => {
-      await sendCode(email.trim());
-      setStep('code');
-    });
-  };
-  const submitCode = (e: FormEvent) => {
-    e.preventDefault();
-    run(() => verifyCode(email.trim(), code.trim()));
-  };
-
   return (
     <div className="animate-fade-up pt-6">
       <h1 className="text-center font-serif text-[30px] font-bold">Play with friends</h1>
       <p className="mx-auto mt-2 max-w-[20rem] text-center text-[15px] text-muted">
-        Sign in to add friends and see how you stack up on today’s puzzle. No password, just a code by email.
+        {invited
+          ? 'Sign in with your email. We’ll send you a sign-in link, no password needed.'
+          : 'Friends are invite-only. If you already have an account, sign in with the link we email you.'}
       </p>
       {step === 'email' ? (
-        <form onSubmit={submitEmail} className="mt-6 space-y-3">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            run(async () => {
+              await sendCode(email.trim());
+              setStep('code');
+            });
+          }}
+          className="mt-6 space-y-3"
+        >
           <input
             className={inputCls}
             type="email"
@@ -84,15 +118,22 @@ function SignIn() {
             required
           />
           <button className={primaryBtn} disabled={busy || !email.includes('@')}>
-            {busy ? 'Sending…' : 'Email me a code'}
+            {busy ? 'Sending…' : 'Email me a sign-in link'}
           </button>
           <ErrorText error={error} />
         </form>
       ) : (
-        <form onSubmit={submitCode} className="mt-6 space-y-3">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            run(() => verifyCode(email.trim(), code.trim()));
+          }}
+          className="mt-6 space-y-3"
+        >
           <p className="text-center text-[15px]">
-            Enter the code we sent to <b>{email}</b>
+            Check <b>{email}</b> and tap <b>Sign in</b> in the email. It opens this app signed in.
           </p>
+          <p className="text-center text-[13px] text-muted">If your email has a 6-digit code instead, enter it here.</p>
           <input
             className={`${inputCls} text-center text-[24px] font-bold tracking-[0.3em]`}
             inputMode="numeric"
@@ -125,20 +166,49 @@ function SignIn() {
   );
 }
 
-// ───────────────────────── choose a username ─────────────────────────
+// ───────────────────────── join: redeem an invite, or claim ownership ─────────────────────────
 
-function CreateProfile({ auth }: { auth: Auth }) {
+function Join({ auth, inviteCode, info, onUsedInvite }: { auth: Auth; inviteCode: string | null; info: InviteInfo | undefined; onUsedInvite: () => void }) {
+  const [owner, setOwner] = useState<boolean | null>(null); // does an owner exist?
   const [username, setUsername] = useState('');
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    hasOwner()
+      .then(setOwner)
+      .catch(() => setOwner(true));
+  }, []);
+
+  const canRedeem = Boolean(inviteCode && info?.usable);
+  const canClaim = owner === false && !canRedeem;
+
+  if (owner === null || (inviteCode && info === undefined)) return <p className="pt-10 text-center text-muted">Loading…</p>;
+
+  if (!canRedeem && !canClaim) {
+    return (
+      <div className="animate-fade-up pt-8 text-center">
+        <h1 className="font-serif text-[28px] font-bold">Invite only</h1>
+        <p className="mx-auto mt-2 max-w-[20rem] text-[15px] text-muted">
+          Friends on Mental Math are private. You need a personal invite link from the owner to join. Each link works once.
+        </p>
+        <p className="mt-4 text-[14px] text-muted">You can still play the Daily Challenge and Practice as a guest.</p>
+        <button onClick={() => signOut()} className="mt-6 text-[14px] text-muted underline underline-offset-2">
+          Sign out
+        </button>
+      </div>
+    );
+  }
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      auth.setProfile(await createProfile(auth.session!.user.id, username, name));
+      const p = canRedeem ? await redeemInvite(inviteCode!, username, name) : await claimOwner(username, name);
+      if (canRedeem) onUsedInvite();
+      auth.setProfile(p);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -148,8 +218,12 @@ function CreateProfile({ auth }: { auth: Auth }) {
 
   return (
     <form onSubmit={submit} className="animate-fade-up space-y-3 pt-6">
-      <h1 className="text-center font-serif text-[30px] font-bold">Pick a username</h1>
-      <p className="text-center text-[15px] text-muted">Friends use it to find you.</p>
+      <h1 className="text-center font-serif text-[30px] font-bold">{canClaim ? 'Set up as owner' : 'Pick a username'}</h1>
+      <p className="text-center text-[15px] text-muted">
+        {canClaim
+          ? 'You’re the first one here, so this account becomes the owner. Only the owner can invite people.'
+          : `Joining with ${info!.inviter}’s invite. You’ll be friends right away.`}
+      </p>
       <label className="block pt-2">
         <span className="mb-1 block text-[14px] font-semibold">Username</span>
         <div className="flex items-center rounded-xl border-2 border-line px-4 focus-within:border-fg">
@@ -172,7 +246,7 @@ function CreateProfile({ auth }: { auth: Auth }) {
         <input className={inputCls} placeholder="Alex" maxLength={30} value={name} onChange={(e) => setName(e.target.value)} />
       </label>
       <button className={primaryBtn} disabled={busy || username.length < 3}>
-        {busy ? 'Saving…' : 'Continue'}
+        {busy ? 'Saving…' : canClaim ? 'Become owner' : 'Join'}
       </button>
       <ErrorText error={error} />
     </form>
@@ -184,7 +258,7 @@ function CreateProfile({ auth }: { auth: Auth }) {
 const TILE_CLS: Record<string, string> = { f: 'bg-ok', s: 'bg-warn', m: 'bg-miss' };
 
 /** Today among friends. Uploads my own result first (if given) so I'm included. */
-export function FriendsLeaderboard({ auth, date, mine, onFindFriends }: { auth: Auth; date: string; mine?: DailyRecord | null; onFindFriends?: () => void }) {
+export function FriendsLeaderboard({ auth, date, mine }: { auth: Auth; date: string; mine?: DailyRecord | null }) {
   const [rows, setRows] = useState<LeaderRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const me = auth.profile?.id;
@@ -235,17 +309,101 @@ export function FriendsLeaderboard({ auth, date, mine, onFindFriends }: { auth: 
         ))}
         {rows.length === 0 && <li className="px-3 py-3 text-[14px] text-muted">No one has finished today’s puzzle yet.</li>}
       </ol>
-      {others === 0 && (
-        <p className="mt-2 text-[14px] text-muted">
-          None of your friends have played yet.{' '}
-          {onFindFriends && (
-            <button onClick={onFindFriends} className="font-semibold text-fg underline underline-offset-2">
-              Invite some
-            </button>
-          )}
+      {others === 0 && <p className="mt-2 text-[14px] text-muted">None of your friends have finished today’s puzzle yet.</p>}
+    </div>
+  );
+}
+
+// ───────────────────────── owner: invite links ─────────────────────────
+
+function InvitesPanel({ onToast }: { onToast: (m: string) => void }) {
+  const [invites, setInvites] = useState<Invite[] | null>(null);
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(() => {
+    listInvites()
+      .then(setInvites)
+      .catch((e) => setError((e as Error).message));
+  }, []);
+  useEffect(refresh, [refresh]);
+
+  const send = async (code: string, who: string | null) => {
+    const o = await shareResults(`${who ? `${who}, here’s` : 'Here’s'} your personal invite to Mental Math (works once): ${inviteLink(code)}`);
+    if (o === 'copied') onToast('Invite link copied');
+  };
+
+  const create = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const code = await createInvite(note);
+      const who = note.trim() || null;
+      setNote('');
+      refresh();
+      await send(code, who);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const unused = invites?.filter((i) => !i.used_by) ?? [];
+  const used = invites?.filter((i) => i.used_by) ?? [];
+
+  return (
+    <>
+      <SectionTitle>Invite someone</SectionTitle>
+      <p className="mb-2 text-[14px] text-muted">Only you can invite. Each link works for one person, then stops working, so it can’t be passed around.</p>
+      <form onSubmit={create} className="flex gap-2">
+        <input className={`${inputCls} py-2.5`} placeholder="Who’s it for? (optional)" maxLength={40} value={note} onChange={(e) => setNote(e.target.value)} />
+        <button disabled={busy} className="shrink-0 rounded-xl bg-accent px-4 text-[15px] font-bold text-accent-fg disabled:opacity-50">
+          {busy ? '…' : 'Create link'}
+        </button>
+      </form>
+      <ErrorText error={error} />
+
+      {unused.length > 0 && (
+        <ul className="mt-3 divide-y divide-line rounded-xl border border-line">
+          {unused.map((i) => (
+            <li key={i.code} className="flex items-center gap-2 px-3 py-2.5">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[15px] font-semibold">{i.note || 'Invite link'}</span>
+                <span className="block text-[13px] text-muted">Not used yet</span>
+              </span>
+              <button
+                onClick={async () => (await copyText(inviteLink(i.code))) === 'copied' && onToast('Invite link copied')}
+                className={`${smallBtn} border border-line`}
+              >
+                Copy
+              </button>
+              <button
+                onClick={async () => {
+                  if (!confirm('Revoke this invite link? Anyone who has it won’t be able to join.')) return;
+                  try {
+                    await revokeInvite(i.code);
+                    refresh();
+                  } catch (e) {
+                    setError((e as Error).message);
+                  }
+                }}
+                className={`${smallBtn} text-bad`}
+              >
+                Revoke
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {used.length > 0 && (
+        <p className="mt-3 text-[13px] text-muted">
+          Used: {used.map((i) => `${i.note ? `${i.note} → ` : ''}@${i.used_by!.username}`).join(', ')}
         </p>
       )}
-    </div>
+    </>
   );
 }
 
@@ -255,12 +413,10 @@ type HubProps = {
   auth: Auth;
   today: string;
   daily: DailyRecord | null;
-  pendingAdd: string | null;
-  clearPendingAdd: () => void;
   onToast: (m: string) => void;
 };
 
-function FriendsHub({ auth, today, daily, pendingAdd, clearPendingAdd, onToast }: HubProps) {
+function FriendsHub({ auth, today, daily, onToast }: HubProps) {
   const me = auth.profile!;
   const [friends, setFriends] = useState<Friend[] | null>(null);
   const [username, setUsername] = useState('');
@@ -288,57 +444,31 @@ function FriendsHub({ auth, today, daily, pendingAdd, clearPendingAdd, onToast }
     }
   };
 
-  const invite = async () => {
-    const o: ShareOutcome = await shareResults(`Add me on Mental Math, the daily mental math puzzle: ${inviteUrl(me.username)}`);
-    if (o === 'copied') onToast('Invite link copied');
-  };
-
   const incoming = friends?.filter((f) => f.status === 'pending' && f.incoming) ?? [];
   const outgoing = friends?.filter((f) => f.status === 'pending' && !f.incoming) ?? [];
   const accepted = friends?.filter((f) => f.status === 'accepted') ?? [];
 
   return (
     <div className="animate-fade-up pt-5 pb-10">
-      {/* invite link that brought them here */}
-      {pendingAdd && pendingAdd !== me.username && (
-        <div className="mb-4 rounded-xl border-2 border-ok p-4">
-          <p className="text-[15px]">
-            Add <b>@{pendingAdd}</b> as a friend?
-          </p>
-          <div className="mt-3 flex gap-2">
-            <button
-              disabled={busy}
-              onClick={() => act(() => addFriend(me, pendingAdd)).then(clearPendingAdd)}
-              className={`${smallBtn} bg-ok text-white`}
-            >
-              Add friend
-            </button>
-            <button onClick={clearPendingAdd} className={`${smallBtn} border border-line`}>
-              Not now
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* me */}
       <div className="flex items-center justify-between rounded-xl bg-card px-4 py-3">
         <div className="min-w-0">
           <div className="truncate text-[17px] font-bold">{me.display_name}</div>
           <div className="text-[14px] text-muted">@{me.username}</div>
         </div>
-        <button onClick={invite} className={`${smallBtn} bg-accent text-accent-fg`}>
-          Invite friends
-        </button>
+        {me.is_owner && <span className="rounded-full bg-ok px-2.5 py-1 text-[12px] font-bold text-white">Owner</span>}
       </div>
 
       <SectionTitle>Today’s puzzle</SectionTitle>
       {daily?.finished ? (
-        <FriendsLeaderboard auth={auth} date={today} mine={daily} onFindFriends={invite} />
+        <FriendsLeaderboard auth={auth} date={today} mine={daily} />
       ) : (
         <p className="rounded-xl border border-line px-4 py-3 text-[14px] text-muted">Finish today’s Daily Challenge to see your friends’ scores. No spoilers before then.</p>
       )}
 
+      {me.is_owner && <InvitesPanel onToast={onToast} />}
+
       <SectionTitle>Add a friend</SectionTitle>
+      <p className="mb-2 text-[14px] text-muted">Only people already invited to Mental Math can be added, and they have to accept.</p>
       <form
         className="flex gap-2"
         onSubmit={(e) => {
@@ -375,7 +505,11 @@ function FriendsHub({ auth, today, daily, pendingAdd, clearPendingAdd, onToast }
             {incoming.map((f) => (
               <li key={f.other.id} className="flex items-center gap-2 px-3 py-2.5">
                 <PersonLabel f={f} />
-                <button disabled={busy} onClick={() => act(async () => (await acceptFriend(me.id, f.other.id), `You and @${f.other.username} are now friends!`))} className={`${smallBtn} bg-ok text-white`}>
+                <button
+                  disabled={busy}
+                  onClick={() => act(async () => (await acceptFriend(me.id, f.other.id), `You and @${f.other.username} are now friends!`))}
+                  className={`${smallBtn} bg-ok text-white`}
+                >
                   Accept
                 </button>
                 <button disabled={busy} onClick={() => act(() => removeFriend(me.id, f.other.id))} className={`${smallBtn} border border-line`}>
@@ -391,7 +525,7 @@ function FriendsHub({ auth, today, daily, pendingAdd, clearPendingAdd, onToast }
       {!friends ? (
         <p className="text-[14px] text-muted">Loading…</p>
       ) : accepted.length === 0 ? (
-        <p className="text-[14px] text-muted">No friends yet. Send your invite link or add someone by username.</p>
+        <p className="text-[14px] text-muted">{me.is_owner ? 'No friends yet. Create an invite link above.' : 'No friends yet.'}</p>
       ) : (
         <ul className="divide-y divide-line rounded-xl border border-line">
           {accepted.map((f) => (
@@ -447,21 +581,37 @@ function PersonLabel({ f }: { f: Friend }) {
 
 // ───────────────────────── screen ─────────────────────────
 
-export default function FriendsScreen(props: HubProps) {
+type ScreenProps = HubProps & { inviteCode: string | null; clearInvite: () => void };
+
+export default function FriendsScreen({ inviteCode, clearInvite, ...props }: ScreenProps) {
   const { auth } = props;
+  const info = useInvite(inviteCode);
+  // Already a member: a leftover invite on this device is no use to anyone.
+  const member = Boolean(auth.profile);
+  useEffect(() => {
+    if (member && inviteCode) clearInvite();
+  }, [member, inviteCode, clearInvite]);
+  // Dead link: show the banner this time, but don't reopen it on every launch.
+  const dead = info !== undefined && !info?.usable;
+  useEffect(() => {
+    if (dead) localStorage.removeItem('mm:invite');
+  }, [dead]);
   if (!auth.ready) return <p className="pt-10 text-center text-muted">Loading…</p>;
   if (!auth.session) {
     return (
       <>
-        {props.pendingAdd && (
-          <p className="mt-5 rounded-xl bg-card px-4 py-3 text-center text-[15px]">
-            <b>@{props.pendingAdd}</b> invited you. Sign in to add them as a friend.
-          </p>
-        )}
-        <SignIn />
+        {inviteCode && <InviteBanner info={info} />}
+        <SignIn invited={Boolean(info?.usable)} />
       </>
     );
   }
-  if (!auth.profile) return <CreateProfile auth={auth} />;
+  if (!auth.profile) {
+    return (
+      <>
+        {inviteCode && info !== undefined && !info?.usable && <InviteBanner info={info} />}
+        <Join auth={auth} inviteCode={inviteCode} info={info} onUsedInvite={clearInvite} />
+      </>
+    );
+  }
   return <FriendsHub {...props} />;
 }

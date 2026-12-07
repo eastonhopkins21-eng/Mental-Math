@@ -4,7 +4,7 @@ A daily mental-math challenge plus unlimited drills, built as an installable, of
 
 - **Daily Challenge:** 10 problems that get harder as you go. Everyone gets the same set for a given date, because the problems are seeded from `YYYY-MM-DD`. You get one attempt, a timer, a review screen with a mental shortcut for every problem, a spoiler-free emoji share, and a downloadable PNG result card.
 - **Practice:** pick Percentages, Division & Fractions, Multiplication & Squares, Addition & Subtraction, or a Mixed Gauntlet. Sessions are 10, 20 or 50 questions, or a 60-second sprint, at Warmup, Standard or Mental Athlete difficulty.
-- **No backend required.** Streaks, stats, settings and sprint bests live in `localStorage`. Accounts and friends are an optional add-on (see below).
+- **No backend required.** Streaks, stats, settings and sprint bests live in `localStorage`. Private, invite-only accounts and friends are an optional add-on (see below).
 
 ## Run locally
 
@@ -37,26 +37,25 @@ To try it on your iPhone during development, run `npm run dev -- --host` and ope
 2. In the repo, open **Settings → Pages → Source** and choose **GitHub Actions**.
 3. The included workflow (`.github/workflows/deploy.yml`) builds with `BASE_PATH=/<repo-name>/` and publishes to `https://<you>.github.io/<repo-name>/`.
 
-## Accounts & friends (optional, Supabase)
+## Accounts & friends (private, invite-only, Supabase)
 
-Without setup, the app runs in guest mode. Connect a free Supabase project to turn on:
+Without setup, the app runs in guest mode. With a Supabase project connected, friends are **private and invite-only**:
 
-- **Sign-in:** a 6-digit code is emailed to you. There's no password, and the code works inside the installed iPhone app, where magic links would open Safari instead.
-- **Profiles:** a username and a display name. Friends never see your email.
-- **Friends:** add people by @username, or share an **invite link** (`?add=yourname`). Shared daily results include your invite link automatically.
-- **Today among friends:** a leaderboard on the results screen and the Friends screen. It only appears after you've finished the puzzle, so nothing is spoiled.
+- **Owner:** the first person to sign in and tap **Set up as owner** becomes the app's only owner. This can happen once, ever. Do it yourself right after deploying.
+- **Invites:** only the owner can create invite links (Friends → Invite someone). Each `?invite=` link works **once**. Invitees can't create links, so a used link can't be passed on. Unused links can be revoked.
+- **Joining:** opening an invite link, signing in and picking a username creates the account and makes the newcomer friends with the owner. Without an invite, a sign-in can't create an account and sees nothing.
+- **Between members:** members can friend each other by @username, and the other person has to accept.
+- **Sign-in:** by email link, no password. If the email template includes `{{ .Token }}`, a 6-digit code works too.
+- **Today among friends:** a leaderboard on the results and Friends screens. It appears only after you've finished the puzzle. Friends see your username and scores, never your email.
 
-Setup takes about 5 minutes:
+All of this is enforced in the database (row-level security plus `security definer` functions in [`supabase/schema.sql`](supabase/schema.sql)), not just in the app.
+
+Setup:
 1. Create a project at <https://supabase.com/dashboard> (the free tier is fine).
-2. Open **SQL Editor → New query**, paste all of [`supabase/schema.sql`](supabase/schema.sql), and click **Run**.
-3. Under **Authentication → Emails → Templates → Magic Link**, make sure the email body includes `{{ .Token }}` so players get a code. For example:
-   `<p>Your Mental Math code is <strong>{{ .Token }}</strong></p>`
-4. Under **Authentication → URL Configuration**, set **Site URL** to your deployed URL.
-5. Under **Project Settings → API Keys**, copy the **Project URL** and the **publishable** key. Add them as environment variables:
-   - **Vercel:** Project → Settings → Environment Variables. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`, then **redeploy**.
-   - **Local:** copy `.env.example` to `.env.local` and fill both in.
-
-The publishable key is meant to be public. Row-level security in `schema.sql` makes sure each player can only edit their own data and only read results from accepted friends. A submitted daily result can't be edited. Supabase's built-in email service only sends a few emails per hour, so add your own SMTP provider under Authentication → Emails before inviting lots of people.
+2. Open **SQL Editor → New query**, paste all of [`supabase/schema.sql`](supabase/schema.sql), and click **Run**. It's safe to re-run.
+3. Under **Authentication → URL Configuration**, set **Site URL** to your deployed URL and add `https://your-site/**` (plus `http://localhost:5173/**` for local work) to **Redirect URLs**.
+4. Under **Project Settings → API Keys**, copy the **Project URL** and the **publishable** key into `.env.production` (production builds) and `.env.local` (dev). See `.env.example`. The publishable key is meant to be public. Never use the secret key here.
+5. Optional: set up custom SMTP under **Authentication → Emails**. Supabase's built-in sender only allows a few emails per hour and its template can't be edited. With your own SMTP you can add `<p>Your code is <strong>{{ .Token }}</strong></p>` to the Magic Link template. That matters on iPhone: the sign-in link opens Safari, and a home-screen app keeps its own storage, so the code lets people sign in inside the installed app.
 
 ## Install on iPhone
 Open the link in **Safari**, tap **Share → Add to Home Screen**. It launches full-screen and works offline after the first visit.
